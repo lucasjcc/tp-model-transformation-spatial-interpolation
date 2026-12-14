@@ -24,6 +24,7 @@ sampling_methods_list = "random";
 n_mc_iterations = 3;
 
 n_samples_per_input = 20;
+kriging_range_gauss_mixture = 0.175; % Gaussian mixture only; use 1.5 for the original benchmark.
 
 avaliable_datasets = [
     "franke"
@@ -151,6 +152,9 @@ for case_idx = 1:numel(simulation_cases)
     idw_params = struct('power', idw_power, 'k', idw_k);
     kriging_options = struct('type',spatial_options.kriging_type, ...
         'fit_variogram',spatial_options.kriging_fit);
+    if strcmpi(dataset_name, 'gauss_mixture')
+        kriging_options.range = kriging_range_gauss_mixture;
+    end
     grid_options = {'KrigingModel',kriging_options};
     Dataset = get_dataset(n_samples_per_input, dataset_name, current_month);
 

@@ -17,6 +17,7 @@ rng(1)
 global_disable_plots = false;
 
 n_samples_per_input = 20;
+kriging_range_gauss_mixture = 0.175; % Gaussian mixture only; use 1.5 for the original benchmark.
 avaliable_datasets = [
     "1 - linear_sine"
     "2 - exp_2d"
@@ -36,6 +37,9 @@ chosen_mount = 2;   % NOAA month index (1=January, ..., 12=December).
 spatial_options = spatial_method_options(chosen_dataset);
 kriging_options = struct('type',spatial_options.kriging_type, ...
     'fit_variogram',spatial_options.kriging_fit);
+if strcmpi(chosen_dataset, 'gauss_mixture')
+    kriging_options.range = kriging_range_gauss_mixture;
+end
 grid_options = {'KrigingModel',kriging_options};
 
 % Sampling strategy and TS grid imputation.
