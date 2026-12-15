@@ -5,6 +5,8 @@ function Dataset = get_dataset(n_samples_per_input, chosen_dataset, chosen_mount
 %   chosen_mounth is the NOAA month index (1..12), ignored for synthetic data.
 %   Dataset has [N x D] coordinates X and [N x P] responses Y; NOAA rows with
 %   missing responses are removed. Run from the repository root.
+%   For Franke, Gaussian mixture and MIMO, evaluate(X) returns the analytical
+%   response at arbitrary query rows without sampling the returned grid.
     avaliable_datasets = [
         "linear_sine" 
         "exp_2d"
@@ -114,6 +116,7 @@ function Dataset = get_dataset(n_samples_per_input, chosen_dataset, chosen_mount
         [X1, X2] = meshgrid(x1, x2);
 
         Dataset.X = [X1(:), X2(:)];
+        Dataset.evaluate = @(X) franke_func(X(:,1),X(:,2));
         Y = franke_func(X1, X2);
         Dataset.Y = Y(:);
         return;
@@ -146,6 +149,7 @@ function Dataset = get_dataset(n_samples_per_input, chosen_dataset, chosen_mount
         x2 = linspace(0, 1, n_samples_per_input);
         [X1, X2] = meshgrid(x1, x2);
         Dataset.X = [X1(:), X2(:)];
+        Dataset.evaluate = @(X) gauss_mixture(X(:,1),X(:,2));
         Y = gauss_mixture(X1, X2);
         Dataset.Y = Y(:);
         return;

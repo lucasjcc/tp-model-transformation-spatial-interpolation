@@ -148,6 +148,22 @@ For example, a random-sampling run can produce `errors_wind_temperature_month02_
 
 Complementary analyses and audit exports use `results/reviewer1/cno/` through `results/reviewer4/cno/`. Readers can fall back to archived reference folders when the new records are absent; new outputs never target those archived folders. Table/figure reproduction still requires the full 50-repetition Random references, not a reduced validation batch.
 
+## Continuous off-grid benchmark
+
+Run from the repository root in MATLAB with the Statistics and Machine Learning Toolbox.
+
+```matlab
+addpath experiments
+[summary, runs] = analyze_offgrid();
+export_offgrid();
+```
+
+For Franke and the Gaussian mixture, `get_dataset` exposes `evaluate(X)` for the analytical response at each row of X. The reference mesh is only a check on the evaluator and sampling. Each run draws both training and test coordinates uniformly in the unit square. For each training size (40, 120, 200 in order), the script runs 50 independent replicates with 1,000 fresh queries each. It uses MATLAB Twister seeds 10001–10150 for training and 20001–20150 for testing, in consecutive groups of 50. Both surfaces and all predictors use the same geometry within each replicate.
+
+Direct natural-neighbor interpolation uses nearest-neighbor extrapolation. The untruncated control B and TS-I use the same imputed tensor and clamp queries to the training box. TS-I predictions from the truncated reconstruction are checked against explicit CNO models on the first replicate of each configuration. The primary paired t-tests use one TS-I minus direct RMSE difference per replicate with Holm adjustment across six contrasts. Columns ending in `_in` summarize the descriptive comparison restricted to the training convex hull.
+
+The scripts write `runs.csv` (300 rows), `summary.csv` (six rows), `offgrid.tex` and `offgrid.pdf` to `results/offgrid/`. To refresh the paper, copy the LaTeX file to its `tables/` directory and the PDF to `figures/`. No archived results or NOAA files are required.
+
 ## TS-I grid resolution ablation
 
 From the project root in MATLAB, run the following commands with the Statistics and Machine Learning Toolbox installed.
