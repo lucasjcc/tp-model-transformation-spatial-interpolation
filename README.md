@@ -148,6 +148,38 @@ For example, a random-sampling run can produce `errors_wind_temperature_month02_
 
 Complementary analyses and audit exports use `results/reviewer1/cno/` through `results/reviewer4/cno/`. Readers can fall back to archived reference folders when the new records are absent; new outputs never target those archived folders. Table/figure reproduction still requires the full 50-repetition Random references, not a reduced validation batch.
 
+## TS-I grid resolution ablation
+
+From the project root in MATLAB, run the following commands with the Statistics and Machine Learning Toolbox installed.
+
+```matlab
+addpath experiments
+[summary, runs] = analyze_axis_cap();
+export_axis_cap();
+```
+
+The script replays 50 paired Random splits per training fraction (Twister seeds 1–50, 51–100 and 101–150 for 10%, 30% and 50%) for four synthetic surfaces and six NOAA fields. It uses `min(original dimensions, distinct training coordinates per axis)` for the capped grid. Only the ablation applies this limit. Identical grids reuse the original fit with a zero paired difference.
+
+The output folder `results/axis_cap/` contains `runs.csv` (1,500 pairs), `summary.csv` (30 configurations) and `axis_cap.tex` (copy to the article's `tables/` folder). The analysis records occupancy before imputation, directional gaps, rule counts and test RMSE. The `natural` column is the direct natural-neighbor RMSE. Negative deltas favor the capped grid. Marginal intervals use the corrected resampled t statistic. The Holm adjustment covers all 30 two-sided tests, with p set to one for identical paired errors throughout.
+
+Predictions use the reconstructed truncated tensor. The CNO rule count is the product of the affine rank plus one for each input factor. The script checks predictions and rule counts against explicit CNO models for each first original split and each first changed split when available.
+
+## Matched NOAA benchmark
+
+Run from the repository root in MATLAB with the Statistics and Machine Learning Toolbox and the included `datasets/air.mon.v6.ltm.1991.2020.nc` file.
+
+```matlab
+addpath experiments
+[summary, runs] = analyze_noaa_matched();
+export_noaa_matched();
+```
+
+This standalone analysis regenerates the January–June fields on the 20 × 20 reference grid. It uses 50 shared Random splits per month and training fraction (Twister seeds 1–50 for 10%, 51–100 for 30%, and 101–150 for 50%). Direct linear and natural-neighbor interpolation use the original training coordinates and nearest-neighbor extrapolation. The untruncated control B and TS-I share the same natural-neighbor imputation. As in the truncation study, TS-I uses the reconstructed tensor with a 0.01 relative singular-value threshold. The first split of each configuration is checked against the convex CNO model.
+
+The analysis writes `runs.csv` (900 paired evaluations) and `summary.csv` (18 configurations) under `results/noaa_matched/`. The TS-I minus direct natural-neighbor comparison uses a two-sided corrected resampled t-test, marginal 95% intervals and Holm adjustment across these 18 tests. Negative differences favor TS-I. The two direct methods and the two grid-based methods share the test nodes in each split.
+
+The export command writes `noaa_matched_rows.tex` and `noaa_matched.pdf` in the same directory. To refresh the paper, copy these files to its `tables/` and `figures/` folders, respectively. No archived simulation files are required.
+
 ## Authors & License
 
 This repository is the codebase for an academic doctoral study.
