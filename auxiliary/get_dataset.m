@@ -3,7 +3,7 @@ function Dataset = get_dataset(n_samples_per_input, chosen_dataset, chosen_mount
 %   n_samples_per_input is the node count per axis; [] retains native NOAA
 %   resolution. chosen_dataset selects a supported benchmark name.
 %   chosen_mounth is the NOAA month index (1..12), ignored for synthetic data.
-%   Dataset has [N x 2] coordinates X and [N x 1] responses Y; NOAA rows with
+%   Dataset has [N x D] coordinates X and [N x P] responses Y; NOAA rows with
 %   missing responses are removed. Run from the repository root.
     avaliable_datasets = [
         "linear_sine" 
@@ -14,11 +14,23 @@ function Dataset = get_dataset(n_samples_per_input, chosen_dataset, chosen_mount
         "sinc"
         "gauss_mixture"
         "saddle"
+        "mimo"
     ];
 
     if ~ismember(chosen_dataset, avaliable_datasets)
         error("Invalid benchmark function. Options: %s", ...
         strjoin(avaliable_datasets, ", "));
+    end
+
+    if strcmpi(chosen_dataset, "mimo")
+        validateattributes(n_samples_per_input,{'numeric'},{'scalar','integer','finite','>=',3});
+        nodes = linspace(0,1,n_samples_per_input);
+        [x1,x2,x3,x4] = ndgrid(nodes,nodes,nodes,nodes);
+        Dataset.X = [x1(:),x2(:),x3(:),x4(:)];
+        Dataset.Y = mimo_field(Dataset.X);
+        % Exact reference for diagnostics at off-grid locations only.
+        Dataset.evaluate = @mimo_field;
+        return;
     end
 
     if strcmpi(chosen_dataset, "wind_temperature")
@@ -148,6 +160,15 @@ function Dataset = get_dataset(n_samples_per_input, chosen_dataset, chosen_mount
         Dataset.Y = Y(:);
         return;
     end
+end
+
+function Y = mimo_field(X)
+% MIMO_FIELD Additive, interacting and localized responses on [0,1]^4.
+    y1 = 0.4*X(:,1) - 0.3*X(:,2) + 0.2*X(:,3) + 0.1*X(:,4);
+    y2 = (2*X(:,1)-1).*(2*X(:,2)-1);
+    peak = max(0,1-4*abs(X(:,3)-0.25));
+    y3 = 0.5*y1 + 0.25*y2 + 0.75*X(:,4).*peak;
+    Y = [y1,y2,y3];
 end
 
 function F = linear_sine(x, y)

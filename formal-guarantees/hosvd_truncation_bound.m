@@ -11,7 +11,6 @@ function report = hosvd_truncation_bound(Grid_Tensor, T_sv, ord_func)
         ord_func = 0;
     end
 
-    siz = size(Grid_Tensor);
     N = ndims(Grid_Tensor) - ord_func;
 
     discarded_sq_sum = 0;
@@ -59,7 +58,7 @@ function report = hosvd_truncation_bound(Grid_Tensor, T_sv, ord_func)
 
     fprintf('[hosvd_truncation_bound] T_sv=%.3g, retained ranks = %s\n', T_sv, mat2str(ranks));
     if report.satisfied
-        fprintf('[hosvd_truncation_bound] PASSED: ||g-g~||_F = %.4g <= bound = %.4g (tightness = %.3f)\n', ...
+        fprintf('[hosvd_truncation_bound] PASSED within tolerance: ||g-g~||_F = %.4g, bound = %.4g (tightness = %.3f)\n', ...
             actual_error, bound, report.tightness_ratio);
     else
         fprintf('[hosvd_truncation_bound] FAILED: ||g-g~||_F = %.4g > bound = %.4g\n', actual_error, bound);

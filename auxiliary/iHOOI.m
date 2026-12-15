@@ -129,7 +129,8 @@ function Xn = unfold(X, mode)
 % UNFOLD Reshape tensor X into a matrix with mode as its row dimension.
 %   mode is a valid tensor dimension; Xn contains all other indices as columns.
     sz = size(X);
-    N = ndims(X);
+    N = max(ndims(X),mode);
+    sz(end+1:N) = 1; % Trailing singleton modes disappear after rank-one projections.
     perm = [mode, 1:mode-1, mode+1:N];
     Xp = permute(X, perm);
     Xn = reshape(Xp, sz(mode), []);
@@ -139,7 +140,8 @@ function T = n_mode_product(T, M, mode)
 % N_MODE_PRODUCT Multiply tensor T by matrix M along the selected mode.
 %   M has size(T,mode) columns; output T has size(M,1) entries along that mode.
     sz = size(T);
-    N = ndims(T);
+    N = max(ndims(T),mode);
+    sz(end+1:N) = 1;
     perm = [mode, 1:mode-1, mode+1:N];
     Tperm = permute(T, perm);
     Tmat = reshape(Tperm, sz(mode), []);

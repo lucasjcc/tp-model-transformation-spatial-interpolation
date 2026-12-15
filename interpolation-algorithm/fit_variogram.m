@@ -4,14 +4,14 @@ function var_model = fit_variogram(Train_Dataset, varargin)
 %   Exponential uses exp(-3*h/range), so its length scale is range/3.
 %
 % Inputs:
-%   Train_Dataset -> struct with .X [N x D] and .Y [N x 1]
+%   Train_Dataset -> struct with .X [N x D] and .Y [N x P]
 %   'NumBins'     -> number of equal-width distance bins for the empirical
 %                    variogram (default 15)
 %   'MinNuggetFrac' -> lower bound on the nugget as a fraction of the
 %                    sample variance of Y for conditioning (default 1e-3)
 %
 % Output:
-%   var_model -> struct with fields .type, .nugget, .sill,
+%   var_model -> one struct per output with fields .type, .nugget, .sill,
 %                .range, plus diagnostic fields .bin_centers,
 %                .gamma_empirical, .gamma_fitted, .bin_counts for
 %                reporting/plotting the fitted variogram.
@@ -30,6 +30,15 @@ function var_model = fit_variogram(Train_Dataset, varargin)
     min_nug_frac  = p.Results.MinNuggetFrac;
 
     X = Train_Dataset.X;
+    if size(Train_Dataset.Y,2)>1 && size(Train_Dataset.Y,1)==size(X,1)
+        models = cell(1,size(Train_Dataset.Y,2));
+        for j = 1:numel(models)
+            field = struct('X',X,'Y',Train_Dataset.Y(:,j));
+            models{j} = fit_variogram(field,varargin{:});
+        end
+        var_model = [models{:}];
+        return;
+    end
     Y = Train_Dataset.Y(:);
     n = numel(Y);
 

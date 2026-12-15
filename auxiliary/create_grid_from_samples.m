@@ -1,8 +1,8 @@
 function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Dataset, n_bins_vec, fill_method, varargin)
     % CREATE_GRID_FROM_SAMPLES Aggregate samples, then impute empty grid cells.
     % Inputs:
-    %   Train_Dataset: X contains [N x 2] coordinates; Y contains N responses.
-    %   n_bins_vec: [nx, ny] grid node counts.
+    %   Train_Dataset: X contains [N x D] coordinates; Y contains [N x P] responses.
+    %   n_bins_vec: grid node counts for all D directions.
     %   fill_method: interp (default), linear, natural, global_mean, kriging,
     %       knn, tensor_completion, or none (retain missing values).
     %   'KrigingModel': struct forwarded to kriging_predict for that fill.
@@ -35,7 +35,7 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
     end
     p = inputParser;
     p.PartialMatching = false;
-    addParameter(p,'KrigingModel',struct(),@(v) isstruct(v) && isscalar(v));
+    addParameter(p,'KrigingModel',struct(),@(v) isstruct(v) && (isscalar(v) || numel(v)==size(Y_train,2)));
     addParameter(p,'NeighborCount',5,@(v) isnumeric(v) && isscalar(v) && ...
         isfinite(v) && v >= 1 && v == fix(v));
     addParameter(p,'PreserveSampleGrid',false,@(v) ...
@@ -48,14 +48,13 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
     singular_value_tolerance = 1e-2;
 
     n_bins_vec = reshape(n_bins_vec, 1, []); 
-    if options.PreserveSampleGrid
-        validateattributes(X_train,{'numeric'},{'2d','real','finite','nonempty','ncols',2});
-        validateattributes(n_bins_vec,{'numeric'},{'vector','numel',2,'integer','positive','finite'});
-        validateattributes(Y_train,{'numeric'},{'vector','real','finite','numel',size(X_train,1)});
-        Y_train = Y_train(:);
-    end
-    
-    centers = cell(1, 2);
+    d = size(X_train,2);
+    if isrow(Y_train) && size(X_train,1) > 1, Y_train = Y_train(:); end
+    validateattributes(X_train,{'numeric'},{'2d','real','finite','nonempty'});
+    validateattributes(n_bins_vec,{'numeric'},{'vector','numel',d,'integer','positive','finite'});
+    validateattributes(Y_train,{'numeric'},{'2d','real','finite','nrows',size(X_train,1),'nonempty'});
+    p_out = size(Y_train,2);
+    centers = cell(1,d);
     min_v = min(X_train, [], 1);
     max_v = max(X_train, [], 1);
     % Virtual grids collapse constant axes to avoid repeated centers and
@@ -65,7 +64,7 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
         n_bins_vec(constant_axes) = 1;
     end
     
-    for i = 1:2
+    for i = 1:d
         if options.PreserveSampleGrid
             centers{i} = unique(X_train(:,i))';
             if numel(centers{i}) ~= n_bins_vec(i)
@@ -85,13 +84,15 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
     end
     
     % Tensor modes follow ndgrid ordering: mode 1 is x1, mode 2 is x2.
-    [X1_grid, X2_grid] = ndgrid(centers{1}, centers{2});
+    coords = cell(1,d);
+    [coords{:}] = ndgrid(centers{:});
+    grid_coordinates = reshape(cat(d+1,coords{:}),[],d);
     
     dims = n_bins_vec; 
 
     subs = zeros(size(X_train));
     
-    for i = 1:2
+    for i = 1:d
         if options.PreserveSampleGrid
             % Exact node membership also preserves adjacent floating-point
             % coordinates whose midpoint would round onto an endpoint.
@@ -104,101 +105,65 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
     end
     
     % Keep bin indices within the dimensions accepted by accumarray.
-    subs(:,1) = min(subs(:,1), dims(1));
-    subs(:,2) = min(subs(:,2), dims(2));
-    subs(subs < 1) = 1;
-    
-    grid_sum    = accumarray(subs, Y_train, dims, @sum, NaN);
-    grid_count  = accumarray(subs, 1, dims, @sum, 0);
-    
-    Y_grid = grid_sum ./ grid_count; 
+    subs = max(1,min(subs,dims));
+    grid_count = accumarray(subs, 1, dims, @sum, 0);
+    Y_grid = zeros(prod(dims),p_out);
+    for j = 1:p_out
+        sums = accumarray(subs, Y_train(:,j), dims, @sum, NaN);
+        Y_grid(:,j) = sums(:) ./ grid_count(:);
+    end
 
     % Preserve occupancy before any fill method can conceal empty cells.
     grid_stats = struct('dims', dims, 'total_cells', prod(dims), ...
         'empty_cells', nnz(grid_count == 0), ...
         'empty_cells_pct', 100 * nnz(grid_count == 0) / prod(dims));
     
-    mask_nan = isnan(Y_grid);
-    mask_filled = ~mask_nan;
-    
-    if ~any(mask_nan(:))
-        Y_final = Y_grid;
-    else
-        grid_coordinates = [X1_grid(:), X2_grid(:)];
-        X_filled = grid_coordinates(mask_filled(:), :);
-        Y_filled = Y_grid(mask_filled);
-        Y_filled = Y_filled(:);
-        X_target = grid_coordinates(mask_nan(:), :);
-        
-        if isempty(X_filled)
-             warning('Empty grid. Returning global mean.');
-             Y_final = repmat(mean(Y_train), dims);
-        else
-            Data_Known = struct('X', X_filled, 'Y', Y_filled);
-            Data_Query = struct('X', X_target);
-            switch lower(fill_method)
-                case 'none'
-                    % Retain NaNs for completion during model training.
-                    Y_predicted = NaN(size(X_target, 1), 1);
-
-                case {'interp', 'linear', 'natural'}
-                    interpolation_method = 'natural';
-                    if strcmpi(fill_method, 'linear')
-                        interpolation_method = 'linear';
+    missing = grid_count(:) == 0;
+    if any(missing) && ~strcmpi(fill_method,'none')
+        known = struct('X',grid_coordinates(~missing,:), 'Y',Y_grid(~missing,:));
+        query = struct('X',grid_coordinates(missing,:));
+        switch lower(fill_method)
+            case {'interp','linear','natural'}
+                method = 'natural';
+                if strcmpi(fill_method,'linear') || nnz(~constant_axes) > 3
+                    method = 'linear';
+                end
+                predicted = interpolate_grid_points(known, query, method, constant_axes);
+            case 'kriging'
+                try
+                    predicted = kriging_predict(known,query,options.KrigingModel);
+                catch ME
+                    warning('grid:KrigingFallback','Kriging failed, using linear interpolation: %s',ME.message);
+                    predicted = interpolate_grid_points(known,query,'linear',constant_axes);
+                end
+            case 'global_mean'
+                predicted = repmat(mean(Y_train,1,'omitnan'),nnz(missing),1);
+            case 'knn'
+                k = min(options.NeighborCount,size(known.X,1));
+                [~,idx] = sort(spatial_distance(query.X,known.X),2);
+                neighbors = reshape(known.Y(idx(:,1:k),:),nnz(missing),k,p_out);
+                predicted = reshape(mean(neighbors,2),[],p_out);
+            case 'tensor_completion'
+                % Impute each field on the same spatial mask before joint HOSVD.
+                predicted = zeros(nnz(missing),p_out);
+                try
+                    for j = 1:p_out
+                        [~,~,completed] = iHOOI(reshape(Y_grid(:,j),dims),singular_value_tolerance);
+                        predicted(:,j) = completed(missing);
                     end
-                    Y_predicted = interpolate_grid_points(Data_Known, Data_Query, ...
-                        interpolation_method, constant_axes);
-                    
-                case 'kriging'
-                    try
-                        Y_predicted = kriging_predict(Data_Known, Data_Query, options.KrigingModel);
-                    catch
-                        Y_predicted = interpolate_grid_points(Data_Known, Data_Query, ...
-                            'linear', constant_axes);
-                    end
-
-                case 'global_mean'
-                    % Weight original observations, not occupied cells, equally.
-                    mean_val = mean(Y_train, 'omitnan');
-                    Y_predicted = repmat(mean_val, size(X_target, 1), 1);
-
-                case 'knn'
-                    k_neighbors = options.NeighborCount;
-                    
-                    k_neighbors = min(k_neighbors, size(X_filled, 1));
-                    
-                    distances = spatial_distance(X_target,X_filled);
-                    [~,idx] = sort(distances,2);
-                    idx = idx(:,1:k_neighbors);
-                    
-                    neighbor_vals = Y_filled(idx);
-                    
-                    Y_predicted = mean(neighbor_vals, 2);
-                    
-                case 'tensor_completion'
-                    % Complete the grid through adaptive low-rank HOOI.
-                    try
-                        [~, ~, Y_completed_grid, ~] = iHOOI(Y_grid, singular_value_tolerance);
-
-                        % Preserve observed cell means.
-                        Y_predicted = Y_completed_grid(mask_nan);
-                    catch ME
-                        warning('Tensor Completion error (iHOOI): %s. Reverting to interpolation.', ME.message);
-                        Y_predicted = interpolate_grid_points(Data_Known, Data_Query, ...
-                            'natural', constant_axes);
-                    end
-                    
-                otherwise
-                    error('Unknown method.');
-            end
-            
-            Y_final = Y_grid;
-            Y_final(mask_nan) = Y_predicted;
+                catch ME
+                    warning('grid:CompletionFallback','Tensor completion failed, using interpolation: %s',ME.message);
+                    method = 'natural';
+                    if d > 3, method = 'linear'; end
+                    predicted = interpolate_grid_points(known,query,method,constant_axes);
+                end
+            otherwise
+                error('Unknown method.');
         end
+        Y_grid(missing,:) = predicted;
     end
-
-    Train_Dataset_Grid.Y = reshape(Y_final, [], 1);
-    Train_Dataset_Grid.X = [X1_grid(:), X2_grid(:)];
+    Train_Dataset_Grid.Y = Y_grid;
+    Train_Dataset_Grid.X = grid_coordinates;
     Train_Dataset_Grid.centers = centers;
     Train_Dataset_Grid.dims = dims;
 end
@@ -211,13 +176,15 @@ function predictions = interpolate_grid_points(known, query, method, constant_ax
     % A collapsed grid cannot form a 2-D triangulation. Interpolate along
     % its active axis, or use the only known value if one cell is occupied.
     active = find(~constant_axes);
-    if isempty(active) || (isscalar(active) && isscalar(known.Y))
-        predictions = repmat(known.Y(1), size(query.X, 1), 1);
+    if isempty(active) || size(known.X,1) == 1
+        predictions = repmat(known.Y(1,:), size(query.X, 1), 1);
     elseif isscalar(active)
         coordinates = known.X(:, active);
         targets = max(min(coordinates), min(max(coordinates), query.X(:, active)));
         predictions = interp1(coordinates, known.Y, targets, 'linear');
     else
+        known.X = known.X(:,active);
+        query.X = query.X(:,active);
         predictions = interpolation_predict(known, query, ...
             'Method', method, 'Extrapolation', 'nearest');
     end

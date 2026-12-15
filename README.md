@@ -13,6 +13,7 @@ Experiments use synthetic benchmark functions and a monthly NOAA temperature ref
 | Path                       | Purpose                                                                                      |
 | -------------------------- | -------------------------------------------------------------------------------------------- |
 | `main.m`                   | Single experiment with plots, prediction errors, and model checks.                           |
+| `monte_carlo.m`            | Function for temporary dataset, repetition, sampling and output-directory choices.            |
 | `monte_carlo_simulation.m` | Repeated comparisons with CSV summaries and raw MAT results.                                 |
 | `tp-model-transformation/` | HOSVD, tensor operations, and convexification.                                               |
 | `interpolation-algorithm/` | Kriging, IDW, scattered interpolation, and neural-network predictors.                        |
@@ -58,6 +59,65 @@ Set MATLAB's Current Folder to the repository root. Both scripts clear the curre
 - Figures showing the reference field, training samples/grid, membership functions, reconstruction, and error comparison when plots are enabled.
 - Results retained in the workspace, including `Results_Table` and `formal_guarantee_report`. This script does not automatically save result files.
 
+### Four-input, three-output benchmark (`mimo`)
+
+Select `avaliable_datasets(9)` in `main.m`, or include `"mimo"` in `chosen_datasets` in
+`monte_carlo_simulation.m` (entry 6). Both scripts use `mimo_nodes_per_input = 5`
+for this case only. A grid with $n$ nodes per axis contains $n^4$ samples.
+Increase the resolution cautiously since dense Kriging uses quadratic storage
+in the training count. At a nominal 50% split, Grid selects $4^4$ of $5^4$
+nodes (40.96%). At 10% it selects $3^4$ (12.96%), missing the entire localized
+effect since its only sampled coordinates along the third axis are 0, 0.5 and 1.
+
+For $x \in [0,1]^4$, let $p(t)=\max(0,1-4|t-0.25|)$. The outputs are
+
+$$
+\begin{aligned}
+y_1 &= 0.4x_1-0.3x_2+0.2x_3+0.1x_4,\\
+y_2 &= (2x_1-1)(2x_2-1),\\
+y_3 &= 0.5y_1+0.25y_2+0.75x_4 p(x_3).
+\end{aligned}
+$$
+
+The first output has constant signed slopes. The second reverses its response to
+$x_1$ at $x_2=0.5$ and is independent of $x_3$ and $x_4$. Subtracting the first
+two contributions from the third output isolates a peak at $x_3=0.25$ whose
+height scales with $x_4$. To check the maximum residual against this identity,
+include both breakpoints 0.25 and 0.5 when subdividing the fitted grid.
+
+`get_dataset(5,'mimo',1)` returns a 625-by-4 coordinate matrix, a 625-by-3
+response matrix and a reference evaluator for post-fit diagnostics. Sampling
+keeps each row together. Empty cells are filled per channel. Joint HOSVD and
+convexification act on the four input modes only. The core has size
+$L_1\times L_2\times L_3\times L_4\times 3$ and $\prod_{i=1}^4 L_i$ rules.
+Each rule has three consequents. Bounds apply per channel and the robustness
+check uses the maximum absolute change over all queries and outputs.
+
+Kriging, IDW and scattered interpolation operate separately on each channel.
+Both scattered interpolation and the interpolation fill use linear Delaunay
+interpolation in 4-D with nearest extrapolation. The neural network fits all
+three outputs jointly. All four coordinates are ordinary bounded inputs.
+
+`Results_Table` pools the errors over all entries, using Frobenius norms for RE.
+`Results_By_Output` in `main.m` reports each channel separately. The plots show
+directional weights, projected training locations and a common spatial slice.
+Monte Carlo exports include per-channel CSV columns and
+`all_results(i).per_output_errors` in MAT files (method, metric, output, repetition).
+Metric order is RE, MAE, RMSE, StdErr and MaxAE. `nodes_per_axis` in the MAT file
+records the actual reference resolution for the selected case.
+
+Run the regression checks and a short integration check from the repository root.
+
+```matlab
+addpath('tests')
+verify_mimo
+output_folder = tempname;
+monte_carlo(["mimo","franke"],2,["random","grid"],output_folder)
+```
+
+Two repetitions only check execution and dimensions. Grid uses the same partition
+on each repetition.
+
 ### Repeated comparisons: `monte_carlo_simulation.m`
 
 1. Open `monte_carlo_simulation.m` and configure:
@@ -72,13 +132,14 @@ Set MATLAB's Current Folder to the repository root. Both scripts clear the curre
    run('monte_carlo_simulation.m')
    ```
 
-For a short execution check, change the assignments inside the script to `sampling_methods_list = "random"` and `n_mc_iterations = 10`. This automatically selects a separate `random_n10` output folder. Setting variables only in the Command Window will not override the script. Ten repetitions check execution, not statistical convergence.
+Use `monte_carlo("mimo",2)` for a short run with the script's sampling method.
+Omitted arguments use script defaults. These overrides apply to one call only.
 
 **Expected output:**
 
 - Console tables of mean ± standard deviation for seven methods: the four reference predictors and TS with global-mean, interpolation, or tensor-completion filling.
 - Error metrics, TS rule counts, grid-occupancy diagnostics, and counts of successful repetitions (`N_ok`). When checks are enabled, additional tables report pass rates and quantitative bounds.
-- No figures. With exports enabled, files are written under `results/monte_carlo/<convexification>/<sampling>_n<repetitions>/`, for example `cno/grid_n1/` with the current defaults or `cno/random_n10/` for a ten-repetition check:
+- No figures. With exports enabled, files are written under `results/monte_carlo/<convexification>/<sampling>_n<repetitions>/`, for example `cno/random_n3/` with the current defaults or `cno/random_n10/` for a ten-repetition check:
   - `errors_<tag>.csv`: error and grid summaries.
   - `guarantees_<tag>.csv` and `guarantees_quant_<tag>.csv`: model-check summaries when enabled.
   - `mc_raw_<dataset-or-month>.mat`: raw results and configuration for each dataset/month.

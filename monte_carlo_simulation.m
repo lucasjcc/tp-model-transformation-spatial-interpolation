@@ -13,7 +13,7 @@ addpath('./datasets/');
 addpath('./model-analyzes/');
 addpath('./formal-guarantees/');
 
-clearvars; close all; clc;
+clearvars -except mc_options; close all; clc;
 
 %% Experiment settings
 % train_ratios_list = [0.1, 0.3, 0.5];
@@ -24,6 +24,7 @@ sampling_methods_list = "random";
 n_mc_iterations = 3;
 
 n_samples_per_input = 20;
+mimo_nodes_per_input = 5; % 5^4 observations; keep dense Kriging tractable.
 kriging_range_gauss_mixture = 0.175; % Gaussian mixture only; use 1.5 for the original benchmark.
 
 avaliable_datasets = [
@@ -32,6 +33,10 @@ avaliable_datasets = [
     "sinc"
     "gauss_mixture"
     "wind_temperature"
+    "mimo"
+    "linear_sine"
+    "exp_2d"
+    "saddle"
 ];
 % Choose any subset: e.g. avaliable_datasets([1, 2, 5]), or all with
 % avaliable_datasets(1:end). Names may also be given as a string array.
@@ -41,6 +46,15 @@ chosen_datasets = avaliable_datasets([1, 2, 3, 4, 5]);
 % Example: chosen_months = [1, 2, 3, 6]. Ignored for synthetic datasets.
 chosen_months = [1, 2, 3, 4, 5, 6];
 
+% Optional arguments from monte_carlo.m apply to this invocation only.
+output_override = "";
+if exist('mc_options','var')
+    if ~isempty(mc_options.datasets), chosen_datasets = mc_options.datasets; end
+    if ~isempty(mc_options.iterations), n_mc_iterations = mc_options.iterations; end
+    if ~isempty(mc_options.sampling), sampling_methods_list = mc_options.sampling; end
+    output_override = mc_options.directory;
+    clear mc_options
+end
 chosen_datasets = reshape(string(chosen_datasets), 1, []);
 if isempty(chosen_datasets) || any(~ismember(chosen_datasets, avaliable_datasets))
     error('mc:BadDatasets', 'Choose at least one dataset from avaliable_datasets.');
@@ -102,6 +116,7 @@ export_results = true;
 % Separate sampling schemes and repetition counts to protect reference batches.
 run_tag = sprintf('%s_n%d', char(strjoin(reshape(sampling_methods_list,1,[]),'_')), n_mc_iterations);
 results_dir = project_results_path('monte_carlo', convexification_type, run_tag);
+if strlength(output_override)>0, results_dir = char(output_override); end
 if export_results && ~exist(results_dir, 'dir')
     mkdir(results_dir);
 end
@@ -125,7 +140,7 @@ IDX_TS_FIRST = 5;   % first model index corresponding to a TS variant
 
 % Grid diagnostics are separate from prediction errors: one row per
 % replication, measured after sample aggregation and before imputation.
-grid_stat_names = ["GridX1", "GridX2", "GridCells", "EmptyCellsPct"];
+% Names and axis counts are set per dataset below.
 
 % Names of verified formal guarantees (convex TS models only)
 guarantee_names = [
@@ -156,13 +171,18 @@ for case_idx = 1:numel(simulation_cases)
         kriging_options.range = kriging_range_gauss_mixture;
     end
     grid_options = {'KrigingModel',kriging_options};
-    Dataset = get_dataset(n_samples_per_input, dataset_name, current_month);
+    nodes_per_axis = n_samples_per_input;
+    if strcmpi(dataset_name,'mimo'), nodes_per_axis = mimo_nodes_per_input; end
+    Dataset = get_dataset(nodes_per_axis, dataset_name, current_month);
+    n_inputs = size(Dataset.X,2);
+    n_outputs = size(Dataset.Y,2);
+    grid_stat_names = ["GridX"+(1:n_inputs), "GridCells", "EmptyCellsPct"];
 
     % Reset raw results for this case: each MAT contains only its dataset/month.
     all_results = struct('dataset', {}, 'month', {}, 'train_ratio', {}, 'sampling', {}, ...
         'convexification', {}, 'convexification_diagnostics', {}, ...
         'spatial_options', {}, 'kriging_models', {}, ...
-        'accumulated_errors', {}, 'grid_statistics', {}, ...
+        'accumulated_errors', {}, 'per_output_errors', {}, 'grid_statistics', {}, ...
         'guarantee_pass', {}, 'guarantee_quant', {});
 
     fprintf('\nCase %d/%d: %s | Formal guarantees: %s\n', ...
@@ -188,6 +208,8 @@ for case_idx = 1:numel(simulation_cases)
 
             % Failed fits remain NaN and are excluded from aggregate metrics.
             accumulated_errors = nan(n_methods, n_metrics, n_mc_iterations);
+            % Method x metric (excluding rule count) x output x replication.
+            per_output_errors = nan(n_methods,n_metrics-1,n_outputs,n_mc_iterations);
             grid_statistics = nan(n_mc_iterations, numel(grid_stat_names));
             convexification_diagnostics = cell(numel(ts_fill_variants), n_mc_iterations);
             kriging_models = cell(1,n_mc_iterations);
@@ -205,7 +227,8 @@ for case_idx = 1:numel(simulation_cases)
                 try
                     [y_pred_krig, ~, kriging_models{k}] = kriging_predict( ...
                         Train_Dataset, Test_Dataset,kriging_options);
-                    accumulated_errors(1, :, k) = compute_metrics(Test_Dataset.Y, y_pred_krig, NaN);
+                    [accumulated_errors(1,:,k),per_output_errors(1,:,:,k)] = ...
+                        compute_metrics(Test_Dataset.Y, y_pred_krig, NaN);
                 catch ME
                     warning('mc:krigingFailed', 'Kriging failed (rep %d): %s', k, ME.message);
                 end
@@ -213,7 +236,8 @@ for case_idx = 1:numel(simulation_cases)
                 % Global IDW.
                 try
                     y_pred_idw = idw_predict(Train_Dataset, Test_Dataset, idw_params);
-                    accumulated_errors(2, :, k) = compute_metrics(Test_Dataset.Y, y_pred_idw, NaN);
+                    [accumulated_errors(2,:,k),per_output_errors(2,:,:,k)] = ...
+                        compute_metrics(Test_Dataset.Y, y_pred_idw, NaN);
                 catch ME
                     warning('mc:idwFailed', 'IDW failed (rep %d): %s', k, ME.message);
                 end
@@ -222,7 +246,8 @@ for case_idx = 1:numel(simulation_cases)
                 try
                     y_pred_scat = interpolation_predict(Train_Dataset, Test_Dataset, ...
                         'Method',spatial_options.scattered_method,'Extrapolation','nearest');
-                    accumulated_errors(3, :, k) = compute_metrics(Test_Dataset.Y, y_pred_scat, NaN);
+                    [accumulated_errors(3,:,k),per_output_errors(3,:,:,k)] = ...
+                        compute_metrics(Test_Dataset.Y, y_pred_scat, NaN);
                 catch ME
                     warning('mc:scatteredFailed', 'Scattered failed (rep %d): %s', k, ME.message);
                 end
@@ -232,14 +257,15 @@ for case_idx = 1:numel(simulation_cases)
                     y_pred_nn = neural_network_predict(Train_Dataset, Test_Dataset, ...
                         'HiddenNeurons', nn_hidden_neurons, 'TrainFcn', nn_train_fcn, ...
                         'ShowWindow', false);
-                    accumulated_errors(4, :, k) = compute_metrics(Test_Dataset.Y, y_pred_nn, NaN);
+                    [accumulated_errors(4,:,k),per_output_errors(4,:,:,k)] = ...
+                        compute_metrics(Test_Dataset.Y, y_pred_nn, NaN);
                 catch ME
                     warning('mc:nnFailed', 'Neural Net failed (rep %d): %s', k, ME.message);
                 end
 
                 % TS variants share a training grid and differ in imputation.
                 if strcmpi(current_sampling, "grid")
-                    grid_size = [length(unique(Train_Dataset.X(:,1))) length(unique(Train_Dataset.X(:,2)))];
+                    grid_size = arrayfun(@(j) numel(unique(Train_Dataset.X(:,j))),1:n_inputs);
                 else
                     grid_size = estimate_grid_size(Train_Dataset.X);
                 end
@@ -275,13 +301,13 @@ for case_idx = 1:numel(simulation_cases)
                             'Convexification', convexification_type, 'CNOOptions', cno_options);
                         convexification_diagnostics{ts_idx,k} = convexification_info;
 
-                        Train_Dataset_Grid.Y = Imputed_Tensor(:);
+                        Train_Dataset_Grid.Y = reshape(Imputed_Tensor,[],n_outputs);
 
                         Estimated_Dataset = estimate_data(Test_Dataset, Train_Dataset_Grid, U_rno, S_rno);
 
-                        number_rules = prod(size(S_rno)); %#ok<PSIZE>
+                        number_rules = prod(cellfun(@(w) size(w,2),U_rno));
 
-                        accumulated_errors(model_row, :, k) = ...
+                        [accumulated_errors(model_row,:,k),per_output_errors(model_row,:,:,k)] = ...
                             compute_metrics(Test_Dataset.Y, Estimated_Dataset.Y, number_rules);
 
                         % Verify structure and bounds without changing the model.
@@ -343,19 +369,28 @@ for case_idx = 1:numel(simulation_cases)
             valid_grids = all(isfinite(grid_statistics), 2);
             mean_grid_statistics = mean(grid_statistics(valid_grids, :), 1);
             ts_rows = IDX_TS_FIRST:n_methods;
-            Results_Table.MeanGridX1 = nan(n_methods, 1);
-            Results_Table.MeanGridX2 = nan(n_methods, 1);
-            Results_Table.MeanGridCells = nan(n_methods, 1);
-            Results_Table.MeanEmptyCellsPct = nan(n_methods, 1);
-            Results_Table.N_grid = nan(n_methods, 1);
-            Results_Table{ts_rows, {'MeanGridX1', 'MeanGridX2', ...
-                'MeanGridCells', 'MeanEmptyCellsPct'}} = ...
-                repmat(mean_grid_statistics, numel(ts_rows), 1);
+            for col = 1:numel(grid_stat_names)
+                values = nan(n_methods,1);
+                values(ts_rows) = mean_grid_statistics(col);
+                Results_Table.("Mean"+grid_stat_names(col)) = values;
+            end
+            Results_Table.N_grid = nan(n_methods,1);
             Results_Table.N_grid(ts_rows) = nnz(valid_grids);
 
             fprintf('\n==== ERRORS: Train Ratio %.2f | Sampling "%s" | Dataset "%s" (N_MC = %d) ====\n', ...
                 current_ratio, current_sampling, dataset_tag, n_mc_iterations);
             disp(Results_Table);
+            if n_outputs > 1
+                per_mean = mean(per_output_errors,4,'omitnan');
+                per_std = std(per_output_errors,0,4,'omitnan');
+                for j = 1:n_outputs
+                    for col = 1:n_metrics-1
+                        Results_Table.(sprintf('Y%d_%s',j,metric_names(col))) = ...
+                            format_mean_std(per_mean(:,col,j),per_std(:,col,j));
+                    end
+                end
+                disp(Results_Table(:,startsWith(string(Results_Table.Properties.VariableNames),'Y')));
+            end
 
             if verify_guarantees
                 pass_rate  = 100 * mean(guarantee_pass, 3, 'omitnan');
@@ -411,6 +446,7 @@ for case_idx = 1:numel(simulation_cases)
                 'convexification_diagnostics', {convexification_diagnostics}, ...
                 'spatial_options',spatial_options,'kriging_models',{kriging_models}, ...
                 'accumulated_errors', accumulated_errors, ...
+                'per_output_errors', per_output_errors, ...
                 'grid_statistics', grid_statistics, ...
                 'guarantee_pass', guarantee_pass, ...
                 'guarantee_quant', guarantee_quant); %#ok<SAGROW>
@@ -425,7 +461,7 @@ for case_idx = 1:numel(simulation_cases)
             'train_ratios_list', 'sampling_methods_list', 'dataset_name', ...
             'current_month', 'dataset_tag', 'run_tag', ...
             'spatial_options','kriging_options','idw_params', ...
-            'chosen_datasets', 'chosen_months', 'n_samples_per_input', 'grid_stat_names', ...
+            'chosen_datasets', 'chosen_months', 'n_samples_per_input', 'nodes_per_axis', 'grid_stat_names', ...
             'convexification_type', 'convexification_tolerance', 'cno_options');
         fprintf('\nRaw results saved to: %s\n', mat_path);
     end
@@ -435,12 +471,13 @@ end
 fprintf('\nMonte Carlo simulation successfully finished.\n');
 
 %% Local metric helpers
-function metrics_row = compute_metrics(y_true, y_pred, number_rules)
+function [metrics_row,channels] = compute_metrics(y_true, y_pred, number_rules)
 % COMPUTE_METRICS Return error metrics and model complexity in fixed order.
 %   y_true and y_pred are equally sized observations and predictions;
 %   number_rules is the model's rule count. metrics_row contains RE, MAE,
 %   RMSE, error standard deviation, maximum absolute error and rule count.
-    [~, MAE, RMSE, RE, ~, MaxAE, StdErr] = calculate_erros(y_true, y_pred);
+    [~, MAE, RMSE, RE, ~, MaxAE, StdErr, per_output] = calculate_erros(y_true, y_pred);
+    channels = reshape(per_output',1,5,[]);
     metrics_row = [RE, MAE, RMSE, StdErr, MaxAE, number_rules];
 end
 

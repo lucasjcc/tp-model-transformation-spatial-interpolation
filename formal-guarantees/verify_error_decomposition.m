@@ -14,14 +14,15 @@ function report = verify_error_decomposition(f_true_vec, Train_Dataset_Grid, S_r
     norm_type = p.Results.NormType;
 
     dims = Train_Dataset_Grid.dims;
-    g_grid = reshape(Train_Dataset_Grid.Y, dims);
-    f_true_grid = reshape(f_true_vec, dims);
+    shape = [dims,size(Train_Dataset_Grid.Y,2)];
+    g_grid = reshape(Train_Dataset_Grid.Y,shape);
+    f_true_grid = reshape(f_true_vec,shape);
 
     % --- Term 1: rasterization + imputation, ||f - g|| ---
     term1 = norm(f_true_grid(:) - g_grid(:), norm_type);
 
     % --- Term 2: HOSVD truncation, ||g - g_tilde|| ---
-    [U, S] = hosvd_sampled_func(g_grid, 0, T_sv);
+    [U, S] = hosvd_sampled_func(g_grid, ndims(g_grid)-numel(dims), T_sv);
     g_tilde = S;
     for n = 1:numel(dims)
         g_tilde = n_mode_product(g_tilde, U{n}, n);

@@ -10,7 +10,11 @@ function [U,S] = hosvd_sampled_func(P,ord_func,tol)
     U = cell(N-ord_func,1);
     for i = 1:(N - ord_func)
         Spd = n_mode(P,i);
-        [Ua,Sa] = svd(Spd);
+        if N > 2
+            [Ua,Sa] = svd(Spd,'econ'); % Avoid a square right factor of size prod(other modes).
+        else
+            [Ua,Sa] = svd(Spd);
+        end
         singular_values = diag(Sa);
         if singular_values(1) == 0
             % Represent a zero tensor with one component per mode. Keep an

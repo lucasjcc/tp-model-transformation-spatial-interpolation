@@ -1,8 +1,8 @@
 function [y_pred, net, training_record] = neural_network_predict(Train_Dataset, Test_Dataset, varargin)
-    % NEURAL_NETWORK_PREDICT Fits the manuscript's scalar-regression MLP.
+    % NEURAL_NETWORK_PREDICT Fits the multi-output regression MLP.
     %
     % Inputs:
-    %   Train_Dataset: finite real .X (N x Features) and .Y (N x 1).
+    %   Train_Dataset: finite real .X (N x Features) and .Y (N x P).
     %                  Row-vector responses are also accepted.
     %   Test_Dataset:  finite real .X (M x Features); .Y is never used.
     %   varargin:      Optional Name-Value pairs:
@@ -13,11 +13,11 @@ function [y_pred, net, training_record] = neural_network_predict(Train_Dataset, 
     %                  - 'MaxEpochs': Positive integer epoch limit (default 1000).
     %
     % Output:
-    %   y_pred: Vector (M x 1), in the original response units.
+    %   y_pred: Matrix (M x P), in the original response units.
     %   net: Trained network, including preprocessing fitted to training data.
     %   training_record: MATLAB training diagnostics and internal split indices.
     %
-    % Hidden activations are tansig; the scalar output is purelin. Training
+    % Hidden activations are tansig; the output layer is purelin. Training
     % inputs/targets use removeconstantrows and mapminmax. For trainbr, all
     % provided training samples are used, without internal validation/test.
     % The other algorithms use an internal 80/20 training/validation split.
@@ -50,15 +50,16 @@ function [y_pred, net, training_record] = neural_network_predict(Train_Dataset, 
     X_test = Test_Dataset.X;
     validateattributes(X_train, {'numeric'}, {'2d', 'real', 'finite', 'nonempty'}, ...
         mfilename, 'Train_Dataset.X');
-    validateattributes(Y_train, {'numeric'}, {'vector', 'real', 'finite', ...
-        'numel', size(X_train, 1)}, mfilename, 'Train_Dataset.Y');
+    if isrow(Y_train) && size(X_train,1)>1, Y_train = Y_train(:); end
+    validateattributes(Y_train, {'numeric'}, {'2d','real','finite','nonempty', ...
+        'nrows',size(X_train,1)}, mfilename, 'Train_Dataset.Y');
     validateattributes(X_test, {'numeric'}, {'2d', 'real', 'finite', ...
         'ncols', size(X_train, 2)}, mfilename, 'Test_Dataset.X');
 
     % MATLAB networks expect [features x samples] inputs and targets.
     
     x_train = double(X_train)';
-    t_train = double(Y_train(:))';
+    t_train = double(Y_train)';
     x_test = double(X_test)';
 
     training_function = lower(char(opts.TrainFcn));
@@ -92,13 +93,13 @@ function [y_pred, net, training_record] = neural_network_predict(Train_Dataset, 
     [net, training_record] = train(net, x_train, t_train);
 
     if isempty(X_test)
-        y_pred = zeros(0, 1);
+        y_pred = zeros(0, size(Y_train,2));
         return;
     end
     y_pred_raw = net(x_test);
     
-    y_pred = y_pred_raw(:);
-    if any(~isfinite(y_pred))
+    y_pred = y_pred_raw';
+    if any(~isfinite(y_pred(:)))
         error('neural_network_predict:InvalidPrediction', ...
             'The trained network produced nonfinite predictions.');
     end

@@ -1,5 +1,5 @@
 function [Y_pred, Var_est, var_model] = kriging_predict(Train_Dataset, Test_Dataset, var_model)
-% KRIGING_PREDICT Estimate scalar responses using ordinary Kriging.
+% KRIGING_PREDICT Estimate each response independently using ordinary Kriging.
 % Usage:
 %   [Y_pred, Var_est, var_model] = kriging_predict(Train_Dataset, Test_Dataset)
 %       -> Gaussian semivariogram, nugget=0, range=1.5, and
@@ -12,16 +12,16 @@ function [Y_pred, Var_est, var_model] = kriging_predict(Train_Dataset, Test_Data
 %          Exponential covariance is sill*exp(-3*h/range), length scale range/3.
 %
 % Inputs:
-%   Train_Dataset: struct with .X [n x d] and .Y [n x 1].
+%   Train_Dataset: struct with .X [n x d] and .Y [n x P].
 %   Test_Dataset:  struct with .X [m x d]; test responses are not used.
-%   var_model:    optional scalar struct of semivariogram parameters.
+%   var_model:    one shared parameter struct or one per output.
 % Outputs:
-%   Y_pred:    [m x 1] estimated values.
-%   Var_est:   [m x 1] ordinary Kriging estimation variance.
+%   Y_pred:    [m x P] estimated values.
+%   Var_est:   [m x P] ordinary Kriging estimation variance.
 %   var_model: model actually used, including fitting diagnostics when fitted.
 
     X_train = Train_Dataset.X;
-    Y_train = Train_Dataset.Y(:);
+    Y_train = Train_Dataset.Y;
     X_test = Test_Dataset.X;
     n_train = size(X_train, 1);
     n_test = size(X_test, 1);
@@ -29,6 +29,32 @@ function [Y_pred, Var_est, var_model] = kriging_predict(Train_Dataset, Test_Data
     if nargin < 3 || isempty(var_model)
         var_model = struct();
     end
+    if size(Y_train,2)>1 && size(Y_train,1)==n_train
+        outputs = size(Y_train,2);
+        Y_pred = zeros(n_test,outputs);
+        Var_est = zeros(n_test,outputs);
+        models = cell(1,outputs);
+        if ~isscalar(var_model) && numel(var_model) ~= outputs
+            error('kriging_predict:BadCall','Provide one model or one per output.');
+        end
+        for j = 1:outputs
+            Train_Dataset.Y = Y_train(:,j);
+            [Y_pred(:,j),Var_est(:,j),models{j}] = kriging_predict( ...
+                Train_Dataset,Test_Dataset,var_model(min(j,numel(var_model))));
+        end
+        % A constant channel skips fitting, so its empirical diagnostics are empty.
+        names = cellfun(@fieldnames,models,'UniformOutput',false);
+        fields = unique(vertcat(names{:}),'stable');
+        for j = 1:outputs
+            for field = setdiff(fields,names{j})'
+                models{j}.(field{1}) = [];
+            end
+            models{j} = orderfields(models{j},fields);
+        end
+        var_model = [models{:}];
+        return;
+    end
+    Y_train = Y_train(:);
     if ~isstruct(var_model) || ~isscalar(var_model)
         error('kriging_predict:BadCall', ...
             'Pass variogram parameters as a scalar struct.');

@@ -2,7 +2,7 @@ function Y_pred = idw_predict(Train_Dataset, Test_Dataset, params)
 % IDW_PREDICT Local or global Inverse-Distance Weighting.
 %
 % Inputs:
-%   Train_Dataset: Struct with finite real .X (n x d) and .Y (n x 1).
+%   Train_Dataset: Struct with finite real .X (n x d) and .Y (n x P).
 %                  Row-vector responses are also accepted.
 %   Test_Dataset:  Struct with finite real .X (m x d); .Y is not used.
 %   params:        Optional scalar struct with IDW parameters:
@@ -42,6 +42,14 @@ function Y_pred = idw_predict(Train_Dataset, Test_Dataset, params)
     X_test = Test_Dataset.X;
     validateattributes(X_train, {'numeric'}, {'2d', 'real', 'finite', 'nonempty'}, ...
         mfilename, 'Train_Dataset.X');
+    if size(Y_train,2)>1 && size(Y_train,1)==size(X_train,1)
+        Y_pred = zeros(size(X_test,1),size(Y_train,2));
+        for j = 1:size(Y_train,2)
+            Train_Dataset.Y = Y_train(:,j);
+            Y_pred(:,j) = idw_predict(Train_Dataset,Test_Dataset,params);
+        end
+        return;
+    end
     validateattributes(Y_train, {'numeric'}, {'vector', 'real', 'finite', ...
         'numel', size(X_train, 1)}, mfilename, 'Train_Dataset.Y');
     validateattributes(X_test, {'numeric'}, {'2d', 'real', 'finite', ...

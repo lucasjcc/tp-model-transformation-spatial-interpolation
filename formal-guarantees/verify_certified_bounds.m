@@ -1,7 +1,7 @@
 function report = verify_certified_bounds(S_rno, U_rno, Train_Dataset_Grid, Query_Dataset, varargin)
 % VERIFY_CERTIFIED_BOUNDS Check queried outputs against convex core extrema.
-%   S_rno is the scalar-output core; U_rno contains two convex weight matrices.
-%   Train_Dataset_Grid.X defines the grid box; Query_Dataset.X is [N x 2].
+%   S_rno is the core; U_rno contains one convex factor per input.
+%   Train_Dataset_Grid.X defines the grid box; Query_Dataset.X is [N x D].
 %   Tolerance is the allowed absolute overshoot (default 1e-9).
 %   report contains extrema, query counts, violations, maximum overshoot,
 %   and passed. External queries are counted but excluded; an empty in-domain
@@ -13,18 +13,14 @@ function report = verify_certified_bounds(S_rno, U_rno, Train_Dataset_Grid, Quer
     parse(p, varargin{:});
     tol = p.Results.Tolerance;
 
-    b_min = min(S_rno(:));
-    b_max = max(S_rno(:));
-
-    grid_x1 = unique(Train_Dataset_Grid.X(:,1));
-    grid_x2 = unique(Train_Dataset_Grid.X(:,2));
+    vertices = reshape(S_rno,[],size(S_rno,numel(U_rno)+1));
+    b_min = min(vertices,[],1);
+    b_max = max(vertices,[],1);
 
     X = Query_Dataset.X;
-    in_domain = X(:,1) >= min(grid_x1) & X(:,1) <= max(grid_x1) & ...
-                X(:,2) >= min(grid_x2) & X(:,2) <= max(grid_x2);
-
-    Query_InDomain.X = X(in_domain, :);
-    Query_InDomain.Y = zeros(size(Query_InDomain.X, 1), 1);
+    grid = Train_Dataset_Grid.X;
+    in_domain = all(X >= min(grid,[],1) & X <= max(grid,[],1),2);
+    Query_InDomain.X = X(in_domain,:);
 
     report.b_min = b_min;
     report.b_max = b_max;
@@ -49,16 +45,15 @@ function report = verify_certified_bounds(S_rno, U_rno, Train_Dataset_Grid, Quer
     above = y_hat > (b_max + tol);
     violations = below | above;
 
-    deficits = zeros(size(y_hat));
-    deficits(below) = b_min - y_hat(below);
-    deficits(above) = y_hat(above) - b_max;
-
-    report.n_violations = sum(violations);
+    deficits = max(0,max(b_min-y_hat,y_hat-b_max));
+    deficits(~violations) = 0;
+    report.violations_by_output = sum(violations,1);
+    report.n_violations = sum(any(violations,2));
     report.violation_fraction = report.n_violations / report.n_in_domain;
-    report.max_violation_magnitude = max(deficits);
+    report.max_violation_magnitude = max(deficits(:));
     report.passed = report.n_violations == 0;
 
-    fprintf('[verify_certified_bounds] Omega-bounds = [%.6g, %.6g]\n', b_min, b_max);
+    fprintf('[verify_certified_bounds] Omega-bounds = [%.6g, %.6g]\n', [b_min; b_max]);
     fprintf('[verify_certified_bounds] %d/%d in-domain query points checked (%d excluded as outside Omega)\n', ...
         report.n_in_domain, report.n_query_total, report.n_out_of_domain);
     if report.passed

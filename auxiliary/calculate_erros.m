@@ -1,4 +1,4 @@
-function [absolute_error, MAE, RMSE, RE, confidence, MaxAE, StdErr] = calculate_erros(real_data, estimated_data)
+function [absolute_error, MAE, RMSE, RE, confidence, MaxAE, StdErr, per_output] = calculate_erros(real_data, estimated_data)
 % CALCULATE_ERROS Compute prediction errors and a local confidence map.
 %   real_data and estimated_data must have the same size. absolute_error
 %   contains elementwise absolute errors; MAE, RMSE, RE, MaxAE and StdErr
@@ -20,6 +20,15 @@ function [absolute_error, MAE, RMSE, RE, confidence, MaxAE, StdErr] = calculate_
     StdErr = std(signed_error(:));
 
     if nargout >= 5
-        confidence = stdfilt(absolute_error);
+        confidence = zeros(size(absolute_error));
+        for j = 1:size(absolute_error,2)
+            confidence(:,j) = stdfilt(absolute_error(:,j));
+        end
+    end
+    if nargout >= 8
+        % Rows are output channels. Columns match the benchmark table.
+        per_output = [(vecnorm(signed_error,2,1)./vecnorm(double(real_data),2,1))', ...
+            mean(absolute_error,1)', sqrt(mean(signed_error.^2,1))', ...
+            std(signed_error,0,1)', max(absolute_error,[],1)'];
     end
 end

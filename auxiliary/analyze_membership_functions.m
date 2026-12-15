@@ -9,20 +9,24 @@ function report = analyze_membership_functions(grid_x1, grid_x2, U_rno, varargin
     p = inputParser;
     addParameter(p, 'Title', '', @(s) ischar(s) || isstring(s));
     addParameter(p, 'SavePath', '', @(s) ischar(s) || isstring(s));
+    addParameter(p,'AdditionalAxes',{},@iscell);
     parse(p, varargin{:});
 
-    dims = {grid_x1(:), grid_x2(:)};
-    dim_labels = {'x_1', 'x_2'};
-    U = {U_rno{1}, U_rno{2}};
-
-    figure;
+    dims = [{grid_x1(:),grid_x2(:)},p.Results.AdditionalAxes];
+    U = U_rno;
+    if numel(dims) ~= numel(U)
+        error('tp:MissingAxis','Supply an axis vector for every membership matrix.');
+    end
+    dim_labels = cellstr(compose('x_%d',1:numel(dims)));
+    fig = figure;
+    if numel(dims)>2, fig.Position(3:4) = [1000 900]; end
 
     report = struct('label', {}, 'n_rules', {}, 'linearity_r2', {}, ...
         'roughness', {}, 'mean_linearity_r2', {}, 'mean_roughness', {}, 'verdict', {});
 
-    for k = 1:2
-        subplot(2, 1, k);
-        x = dims{k};
+    for k = 1:numel(dims)
+        subplot(numel(dims),1,k);
+        x = dims{k}(:);
         Uk = U{k};
         n_rules = size(Uk, 2);
 
@@ -71,7 +75,15 @@ function report = analyze_membership_functions(grid_x1, grid_x2, U_rno, varargin
 
         title_str = sprintf('Mode %d (%s): %d rules -- mean R^2=%.3f, mean roughness=%.3f -> %s', ...
             k, dim_labels{k}, n_rules, mean_r2, mean_rough, verdict);
-        title(title_str, 'FontSize', 11, 'Interpreter', 'none');
+        if numel(dims)>2
+            title_str = sprintf('x_%d     %d weights     mean R^2 = %.3f     mean roughness = %.3f', ...
+                k,n_rules,mean_r2,mean_rough);
+            ylabel(sprintf('$w_{%d,i}$',k),'Interpreter','latex');
+            legend_entries = cellstr(compose('i = %d',1:n_rules));
+            title(title_str,'Interpreter','tex');
+        else
+            title(title_str, 'FontSize', 11, 'Interpreter', 'none');
+        end
 
         if n_rules >= 1 && n_rules <= 15
             legend(legend_entries, 'Location', 'eastoutside', 'FontSize', 8);
