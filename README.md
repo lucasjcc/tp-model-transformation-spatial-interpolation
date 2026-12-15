@@ -148,6 +148,24 @@ For example, a random-sampling run can produce `errors_wind_temperature_month02_
 
 Complementary analyses and audit exports use `results/reviewer1/cno/` through `results/reviewer4/cno/`. Readers can fall back to archived reference folders when the new records are absent; new outputs never target those archived folders. Table/figure reproduction still requires the full 50-repetition Random references, not a reduced validation batch.
 
+## Construction, inference and storage benchmark
+
+Run in MATLAB from the project root. For comparable timings, use an idle machine and avoid running other compute jobs during the benchmark.
+
+```matlab
+addpath experiments
+[summary, blocks] = analyze_runtime();
+export_runtime();
+```
+
+This benchmark uses the fixed structural case studies (MIMO at nominal 50%, seed 1, and January NOAA at nominal 30%, seed 51) under both Grid and Random sampling. The 11 blocks repeat timings on each fixed split. They do not resample the data. Reading, splitting and reference checks are outside the timed regions. Random build time includes virtual grid preparation and imputation for both TP and B. Grid uses observed nodes. Linear and natural-neighbor models reuse their triangulations. The four-dimensional linear interpolator shares the triangulation and barycentric coordinates across the three outputs. The prepared TP evaluator reuses linear interpolants of the nodal weights. The supplemental standard row calls `estimate_data` directly.
+
+Each warmed operation is timed with `tic` and `toc`. A pilot sets the repetition count per block to target at least 15 ms, up to 5,000 calls or sweeps. Methods rotate between blocks. A single-query pass calls the predictor separately on each test site and reports mean microseconds per site. Batch time covers all test sites in one call. Each call returns every output. Both paths are checked against the original prediction routines (absolute tolerance 1e-7). No test outputs enter model construction.
+
+In `results/runtime/`, `blocks.csv` contains 198 timing records and `summary.csv` contains medians, quartiles, test RMSE and prediction checks. The supplemental standard evaluator has no separate build time or data size. `environment.csv` records the MATLAB environment. The exporter verifies the reported quartiles and writes `runtime.tex` for the manuscript's `tables/` directory.
+
+The size calculation counts doubles in the axis vectors and either the TP weights and core or the untruncated tensor. For direct methods it counts training coordinates and responses. The explicit 4-D simplex indices are recorded separately in `explicit_index_bytes`. Neither field measures total process memory, internal object storage or peak workspace use.
+
 ## Continuous off-grid benchmark
 
 Run from the repository root in MATLAB with the Statistics and Machine Learning Toolbox.
