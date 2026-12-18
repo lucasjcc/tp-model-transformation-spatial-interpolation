@@ -12,7 +12,7 @@ addpath('./formal-guarantees/');
 clearvars; close all; clc;
 
 %% Experiment settings
-rng(1)
+rng(1,'twister')
 
 global_disable_plots = false;
 

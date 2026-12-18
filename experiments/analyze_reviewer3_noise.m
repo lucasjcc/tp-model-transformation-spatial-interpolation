@@ -44,7 +44,10 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
         end
         saved_path = fullfile(output_dir,sprintf('noise_%s.mat',tag));
         if resume_completed && isfile(saved_path)
-            saved = load(saved_path,'rmse','seeds','noise_levels','methods','metadata','options');
+            saved = load(saved_path);
+            assert(isfield(saved,'completion_fallback') && islogical(saved.completion_fallback) && ...
+                isequal(size(saved.completion_fallback),[n_repetitions,5]), ...
+                'Missing TS-T audit. Repeat with resume_completed=false.');
             assert(isequal(size(saved.rmse),[n_repetitions,5,5]) && all(isfinite(saved.rmse),'all'));
             assert(isequal(saved.seeds,seeds) && isequal(saved.noise_levels,noise_levels));
             assert(isequal(saved.methods,methods) && isequal(saved.options,options));
@@ -52,8 +55,15 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
             fprintf('%s: reusing complete, validated %d-partition case.\n',tag,n_repetitions);
             continue;
         end
-        reference = load(fullfile(reference_dir, ...
-            sprintf('ablation_%s_ratio30.mat', tag)), 'rmse');
+        ref_file = fullfile(reference_dir,sprintf('ablation_%s_ratio30.mat', tag));
+        if isfile(ref_file)
+            reference = load(ref_file,'rmse','seeds');
+            assert(isequal(reference.seeds(1:n_repetitions),seeds));
+        else
+            reference.rmse = reference_from_sweeps(root_dir,names(case_index),months(case_index),seeds);
+        end
+        completion_fallback = false(n_repetitions,numel(noise_levels));
+        completion_error = strings(size(completion_fallback));
         rmse = nan(n_repetitions, numel(noise_levels), numel(methods));
         prediction_change = zeros(size(rmse));
         ranks = nan(n_repetitions, numel(noise_levels), 3, 2);
@@ -108,7 +118,11 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
                 if level_index == 1, assert(isequal(training.Y, clean_training.Y)); end
                 for method_index = 1:3
                     lastwarn('');
-                    grid_data = create_grid_from_samples(training, dims, fills(method_index));
+                    [grid_data,stats] = create_grid_from_samples(training, dims, fills(method_index));
+                    if fills(method_index) == "tensor_completion"
+                        completion_fallback(iteration,level_index) = stats.completion_fallback;
+                        completion_error(iteration,level_index) = stats.completion_error;
+                    end
                     warning_messages(iteration,level_index,method_index) = string(lastwarn);
                     assert(isequal(grid_data.X, empty_grid.X));
                     tensor = reshape(grid_data.Y, dims);
@@ -208,7 +222,8 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
         save(fullfile(output_dir,sprintf('noise_%s.mat',tag)), ...
             'rmse','prediction_change','ranks','tensor_change','noise_sd','noise_realized_rms', ...
             'seeds','noise_levels','methods','dimensions','occupied_cells','options', ...
-            'warning_messages','cno_difference','cno_rule_count','metadata');
+            'warning_messages','completion_fallback','completion_error', ...
+            'cno_difference','cno_rule_count','metadata');
         fprintf('%s complete: baseline error %.3g, max CNO residual %.3g (%.1fs)\n', ...
             tag,zero_noise_error,max(cno_difference),toc(started));
     end
@@ -226,9 +241,8 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
                 deltas = values-saved.rmse(:,1,method_index);
                 shift = saved.prediction_change(:,level_index,method_index);
                 fallbacks = 0;
-                if method_index <= 3
-                    fallbacks = sum(contains(saved.warning_messages(:,level_index,method_index), ...
-                        'Tensor Completion error'));
+                if methods(method_index) == "TS-T"
+                    fallbacks = nnz(saved.completion_fallback(:,level_index));
                 end
                 row = struct('dataset',string(tag),'ratio',ratio,'n',n_repetitions, ...
                     'noise_fraction',noise_levels(level_index),'method',methods(method_index), ...
@@ -237,7 +251,7 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
                     'relative_mean_delta_pct',100*mean(deltas)/mean(saved.rmse(:,1,method_index)), ...
                     'mean_prediction_shift',mean(shift), ...
                     'mean_noise_sd',mean(saved.noise_sd(:,level_index)), ...
-                    'fallbacks',fallbacks);
+                    'fallbacks',fallbacks,'completion_audited',1);
                 rows = [rows;row]; %#ok<AGROW>
             end
         end
@@ -245,4 +259,23 @@ function summary = analyze_reviewer3_noise(case_indices, n_repetitions, resume_c
     summary = struct2table(rows);
     writetable(summary,fullfile(output_dir,'noise_summary.csv'));
     save(fullfile(output_dir,'noise_summary.mat'),'summary');
+end
+
+function errors = reference_from_sweeps(root,name,month,seeds)
+% Recover paired controls only from independent, previously saved predictions.
+    read = @(folder) readtable(fullfile(root,'results',folder,'runs.csv'),'TextType','string');
+    if name == "wind_temperature"
+        a = read('noaa_matched');
+        a = sortrows(a(a.month==month & a.ratio==.3 & ismember(a.seed,seeds),:),'seed');
+        assert(isequal(a.seed,seeds));
+        errors = [a.rmse_B,a.rmse_TSI,a.rmse_linear];
+    else
+        a = read('axis_cap');
+        b = read('truncation');
+        a = sortrows(a(a.dataset==name & a.ratio==.3 & ismember(a.seed,seeds),:),'seed');
+        b = sortrows(b(b.dataset==name & b.scheme=="random" & b.ratio==.3 & b.eta==0 & ...
+            b.threshold==0 & ismember(b.seed,seeds),:),'seed');
+        assert(isequal(a.seed,seeds) && isequal(b.seed,seeds));
+        errors = [b.rmse,a.base_rmse,a.natural];
+    end
 end

@@ -52,6 +52,7 @@ if exist('mc_options','var')
     if ~isempty(mc_options.datasets), chosen_datasets = mc_options.datasets; end
     if ~isempty(mc_options.iterations), n_mc_iterations = mc_options.iterations; end
     if ~isempty(mc_options.sampling), sampling_methods_list = mc_options.sampling; end
+    if isfield(mc_options,'ratios') && ~isempty(mc_options.ratios), train_ratios_list = mc_options.ratios; end
     output_override = mc_options.directory;
     clear mc_options
 end
@@ -219,7 +220,7 @@ for case_idx = 1:numel(simulation_cases)
             %% Repeated fits
             for k = 1:n_mc_iterations
                 seed = k + n_mc_iterations * ((tr_idx - 1) + n_ratios * (sm_idx - 1));
-                rng(seed);
+                rng(seed,'twister');
 
                 [Train_Dataset, Test_Dataset] = split_dataset(Dataset, current_ratio, dataset_name, current_sampling);
 
@@ -292,13 +293,15 @@ for case_idx = 1:numel(simulation_cases)
                     model_row = IDX_TS_FIRST + ts_idx - 1;
 
                     try
-                        Train_Dataset_Grid = create_grid_from_samples( ...
+                        [Train_Dataset_Grid, fill_stats] = create_grid_from_samples( ...
                             Train_Dataset,grid_size,char(variant),grid_options{:}, ...
                             'PreserveSampleGrid',preserve_sample_grid);
 
                         [~, ~, S_rno, U_rno, Imputed_Tensor, convexification_info] = train_ts_model(Train_Dataset_Grid, ...
                             singular_value_tolerance, convexification_tolerance, ...
                             'Convexification', convexification_type, 'CNOOptions', cno_options);
+                        convexification_info.completion_fallback = fill_stats.completion_fallback;
+                        convexification_info.completion_error = fill_stats.completion_error;
                         convexification_diagnostics{ts_idx,k} = convexification_info;
 
                         Train_Dataset_Grid.Y = reshape(Imputed_Tensor,[],n_outputs);

@@ -116,7 +116,8 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
     % Preserve occupancy before any fill method can conceal empty cells.
     grid_stats = struct('dims', dims, 'total_cells', prod(dims), ...
         'empty_cells', nnz(grid_count == 0), ...
-        'empty_cells_pct', 100 * nnz(grid_count == 0) / prod(dims));
+        'empty_cells_pct', 100 * nnz(grid_count == 0) / prod(dims), ...
+        'completion_fallback', false, 'completion_error', '');
     
     missing = grid_count(:) == 0;
     if any(missing) && ~strcmpi(fill_method,'none')
@@ -152,6 +153,8 @@ function [Train_Dataset_Grid, grid_stats] = create_grid_from_samples(Train_Datas
                         predicted(:,j) = completed(missing);
                     end
                 catch ME
+                    grid_stats.completion_fallback = true;
+                    grid_stats.completion_error = sprintf('%s: %s', ME.identifier, ME.message);
                     warning('grid:CompletionFallback','Tensor completion failed, using interpolation: %s',ME.message);
                     method = 'natural';
                     if d > 3, method = 'linear'; end

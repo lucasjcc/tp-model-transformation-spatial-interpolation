@@ -168,7 +168,7 @@ def statistical():
 def noise_table():
     source = reference_directory('reviewer3') / 'noise_summary.csv'
     rows = read_csv(source)
-    assert len(rows)==250 and all(r['n']=='50' and r['fallbacks']=='0' for r in rows)
+    assert len(rows)==250 and all(r['n']=='50' and r.get('completion_audited')=='1' and r['fallbacks']=='0' for r in rows)
     lookup = {(r['dataset'],r['method'],Decimal(r['noise_fraction'])):r for r in rows}
     expected = {(d,m,level) for d,_ in DATASETS for m in ['TS-G','TS-I','TS-T','Scattered','B']
                 for level in map(Decimal,['0','.01','.05','.1','.2'])}

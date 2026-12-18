@@ -88,8 +88,12 @@ function [grid_size, info] = estimate_grid_size(X, varargin)
     L_max = max(L_min, ceil(2 * n_unique^(1 / n_active)));
     I_est_k = ones(1, n_dims);
     if requested_step > 0
-        I_est_k(~constant_axes) = ceil(min( ...
-            axis_lengths(~constant_axes) / requested_step, realmax - 1)) + 1;
+        intervals = min(axis_lengths(~constant_axes) / requested_step, realmax - 1);
+        % A quotient such as 9 + 2 ulps represents the same grid as 9.
+        nearest = round(intervals);
+        near_integer = abs(intervals-nearest) <= 16*eps(intervals);
+        intervals(near_integer) = nearest(near_integer);
+        I_est_k(~constant_axes) = ceil(intervals) + 1;
     else
         % No separable neighbors: use the minimum on nonconstant axes.
         I_est_k(~constant_axes) = L_min;

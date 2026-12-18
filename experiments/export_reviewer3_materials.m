@@ -2,9 +2,8 @@ function export_reviewer3_materials(source_dir, table_dir)
 % EXPORT_REVIEWER3_MATERIALS Export prediction maps and noise-study summaries.
 %   source_dir selects a completed 50-repetition noise study (default
 %   results/reviewer3/cno, with archived references as a fallback);
-%   table_dir receives LaTeX (default manuscript tables).
-%   Requires analyze_reviewer3_noise results. Returns no output; writes figures
-%   to article/manuscrito/figures and audit CSV/JSON files under results/reviewer3/cno.
+%   table_dir receives LaTeX. Figures, tables and audit files default to
+%   results/reviewer3/cno.
 %   Existing exports are overwritten. Fixed visual examples use seed 51,
 %   no added noise, and Franke/NOAA January, with shared scales within each case.
 
@@ -15,9 +14,9 @@ function export_reviewer3_materials(source_dir, table_dir)
     end
     output_dir = project_results_path('reviewer3','cno');
     if ~isfolder(output_dir), mkdir(output_dir); end
-    figure_dir = fullfile(root_dir, 'article', 'manuscrito', 'figures');
+    figure_dir = output_dir;
     if nargin < 2
-        table_dir = fullfile(root_dir, 'article', 'manuscrito', 'tables');
+        table_dir = output_dir;
     end
     summary = readtable(fullfile(source_dir,'noise_summary.csv'), 'TextType','string');
     tags = ["franke", "peaks", "sinc", "gauss_mixture", ...
@@ -29,7 +28,7 @@ function export_reviewer3_materials(source_dir, table_dir)
     methods = ["TS-G", "TS-I", "TS-T", "Scattered", "B"];
     levels = [0,.01,.05,.1,.2];
     assert(height(summary)==250 && all(summary.n==50));
-    assert(~any(summary.fallbacks));
+    assert(all(summary.completion_audited==1) && ~any(summary.fallbacks));
     max_cno_residual = 0;
     max_baseline_error = 0;
     warning_count = 0;
@@ -38,6 +37,9 @@ function export_reviewer3_materials(source_dir, table_dir)
     rank_changes = zeros(10,3);
     for d = 1:10
         raw = load(fullfile(source_dir,sprintf('noise_%s.mat',tags(d))));
+        assert(isfield(raw,'completion_fallback') && islogical(raw.completion_fallback) && ...
+            isequal(size(raw.completion_fallback),[50,5]) && ~any(raw.completion_fallback,'all'), ...
+            'TS-T fallback detected or missing audit. Regenerate the noise study.');
         assert(isequal(size(raw.rmse),[50,5,5]) && isequal(raw.seeds,(51:100)'));
         assert(isequal(raw.noise_levels,levels));
         assert(all(isfinite(raw.rmse),'all'));
