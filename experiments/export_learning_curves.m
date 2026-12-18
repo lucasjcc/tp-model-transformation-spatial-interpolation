@@ -1,14 +1,13 @@
-function export_learning_curves
+function export_learning_curves(table_dir)
 % EXPORT_LEARNING_CURVES Export Random-sampling RMSE curves from CNO CSVs.
-%   Takes no arguments and returns no output. Run from the repository root.
-%   Reads published three-decimal means without refitting. Writes a PDF to
-%   article/manuscrito/figures and PNG/audit CSV files under results/reviewer2.
-%   Requires 50 valid repetitions per source row; existing exports are overwritten.
+%   Run from the repository root. Pass the manuscript table directory to
+%   read the printed means instead of Monte Carlo CSVs. Writes a PDF,
+%   PNG and audit CSV under results/reviewer2/cno.
 
+    if nargin==0, table_dir=[]; end
     root_dir = pwd;
     addpath(fullfile(root_dir,'auxiliary'));
     source_dir = project_results_path('monte_carlo','cno','random_n50',true);
-    figure_dir = fullfile(root_dir, 'article', 'manuscrito', 'figures');
     output_dir = project_results_path('reviewer2','cno');
     tags = ["franke", "peaks", "sinc", "gauss_mixture", ...
         "wind_temperature_month01", "wind_temperature_month02", ...
@@ -29,15 +28,24 @@ function export_learning_curves
         for j = 1:numel(ratios)
             path = fullfile(source_dir, sprintf('errors_%s_ratio%02d_random.csv', ...
                 tags(d), round(100*ratios(j))));
-            summary = readtable(path, 'TextType', 'string');
-            for m = 1:numel(methods)
-                method_row = summary(summary.Row == methods(m), :);
-                assert(height(method_row) == 1 && method_row.N_ok == 50, ...
-                    'Expected one method row with 50 valid runs: %s, %s', path, methods(m));
-                tokens = regexp(char(method_row.RMSE), ...
-                    '^(\d+\.\d{3})\s*±\s*(\d+\.\d{3})$', 'tokens', 'once');
-                assert(~isempty(tokens), 'Invalid published RMSE: %s, %s', path, methods(m));
-                means(d, j, m) = str2double(tokens{1});
+            if isempty(table_dir)
+                summary = readtable(path, 'TextType', 'string');
+            else
+                printed = published_random_rmse(table_dir,ratios(j),d);
+                columns = [1 2 3 4 6];
+            end
+            for m=1:numel(methods)
+                if isempty(table_dir)
+                    method_row = summary(summary.Row == methods(m), :);
+                    assert(height(method_row) == 1 && method_row.N_ok == 50, ...
+                        'Expected one method row with 50 valid runs: %s, %s', path, methods(m));
+                    tokens = regexp(char(method_row.RMSE), ...
+                        '^(\d+\.\d{3})\s*±\s*(\d+\.\d{3})$', 'tokens', 'once');
+                    assert(~isempty(tokens), 'Invalid published RMSE: %s, %s', path, methods(m));
+                    means(d, j, m) = str2double(tokens{1});
+                else
+                    means(d,j,m) = printed(1,columns(m));
+                end
                 assert(isfinite(means(d, j, m)) && means(d, j, m) > 0, ...
                     'Logarithmic axes require positive finite RMSEs.');
                 row_index = row_index+1;
@@ -93,7 +101,7 @@ function export_learning_curves
     curve_table = cell2table(curve_rows, 'VariableNames', ...
         {'dataset', 'ratio', 'method', 'mean_rmse_csv', 'n'});
     writetable(curve_table, fullfile(output_dir, 'learning_curve_data.csv'));
-    exportgraphics(fig, fullfile(figure_dir, 'r2_learning_curves.pdf'), 'ContentType', 'vector');
+    exportgraphics(fig, fullfile(output_dir, 'r2_learning_curves_calibrated.pdf'), 'ContentType', 'vector');
     exportgraphics(fig, fullfile(output_dir, 'r2_learning_curves.png'), 'Resolution', 180);
-    fprintf('Exported only r2_learning_curves: 150 CSV means, 30 configurations, N_ok=50.\n');
+    fprintf('Exported learning curves: 150 rounded means, 30 configurations.\n');
 end

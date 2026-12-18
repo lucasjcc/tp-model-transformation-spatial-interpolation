@@ -1,4 +1,4 @@
-function summary = analyze_current_ablation(case_indices)
+function summary = analyze_current_ablation(case_indices,table_dir)
 % ANALYZE_CURRENT_ABLATION Compare pre-truncation control B with truncated TP.
 %   case_indices selects cases 1..10 (default all) in the Random-sampling
 %   protocol. Run from the repository root. summary is a table of paired RMSE
@@ -7,6 +7,8 @@ function summary = analyze_current_ablation(case_indices)
 %   only a full run writes ablation_summary.csv. Published Monte Carlo CSVs
 %   are read only; the replay does not recover overwritten individual records.
 
+    % An explicit table directory compares against the published rounded summaries.
+    if nargin < 2, table_dir = []; end
     if nargin < 1
         case_indices = 1:10;
     end
@@ -35,7 +37,6 @@ function summary = analyze_current_ablation(case_indices)
         for ratio_index = 1:3
             ratio = ratios(ratio_index);
             csv_path = fullfile(source_dir,sprintf('errors_%s_ratio%d_random.csv',tag,round(100*ratio)));
-            published = readtable(csv_path,'TextType','string');
             seeds = (1:n)' + n*(ratio_index-1);
             rmse = nan(n,3); % B, truncated TP, direct Scattered.
             counts = nan(n,2);
@@ -43,7 +44,7 @@ function summary = analyze_current_ablation(case_indices)
             no_truncation_relative_error = zeros(n,1);
             cno_error = NaN;
             for iteration = 1:n
-                rng(seeds(iteration));
+                rng(seeds(iteration),'twister');
                 [training,test] = split_dataset(dataset,ratio,name,"random");
                 counts(iteration,:) = [numel(training.Y),numel(test.Y)];
                 dims = estimate_grid_size(training.X);
@@ -81,18 +82,24 @@ function summary = analyze_current_ablation(case_indices)
             % individual Random records were replaced by the later Grid run.
             methods = ["TS (Interp)","Scattered"];
             current = [mean(rmse(:,[2,3]));std(rmse(:,[2,3]),0,1)];
-            published_values = nan(2,2);
-            for column = 1:2
-                entry = published(published.Row == methods(column),:);
-                assert(height(entry) == 1 && entry.N_ok == n);
-                tokens = regexp(char(entry.RMSE),'^(\d+\.\d{3})\s*±\s*(\d+\.\d{3})$', ...
-                    'tokens','once');
-                assert(~isempty(tokens));
-                published_values(:,column) = str2double(tokens(:));
+            if isempty(table_dir)
+                published = readtable(csv_path,'TextType','string');
+                published_values = nan(2,2);
+                for column = 1:2
+                    entry = published(published.Row == methods(column),:);
+                    assert(height(entry) == 1 && entry.N_ok == n);
+                    tokens = regexp(char(entry.RMSE),'^(\d+\.\d{3})\s*±\s*(\d+\.\d{3})$', ...
+                        'tokens','once');
+                    assert(~isempty(tokens));
+                    published_values(:,column) = str2double(tokens(:));
+                end
+            else
+                printed = published_random_rmse(table_dir,ratio,case_index);
+                published_values = printed(:,[6 3]);
             end
             csv_difference = max(abs(current-published_values),[],'all');
             assert(csv_difference <= 0.0005001, ...
-                'ablation:CSVFailure','Replay does not match current Random CSV: %s',csv_path);
+                'ablation:CSVFailure','Replay does not match rounded reference for %s',tag);
             delta = rmse(:,2)-rmse(:,1);
             corrected_se = std(delta,0)*sqrt(1/n+mean(counts(:,2)./counts(:,1)));
             if corrected_se == 0
@@ -116,7 +123,7 @@ function summary = analyze_current_ablation(case_indices)
             save(fullfile(output_dir,sprintf('ablation_%s_ratio%d.mat',tag,round(100*ratio))), ...
                 'rmse','seeds','counts','options','record','no_truncation_error', ...
                 'no_truncation_relative_error','matlab_version');
-            fprintf('%s rho=%.1f: TP-B=%+.9g, p=%.5g, CSV match=1, CNO error=%.3g\n', ...
+            fprintf('%s rho=%.1f: TP-B=%+.9g, p=%.5g, summary match=1, CNO error=%.3g\n', ...
                 tag,ratio,mean(delta),p,cno_error);
         end
     end

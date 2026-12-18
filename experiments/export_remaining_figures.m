@@ -2,7 +2,7 @@ function export_remaining_figures
 % EXPORT_REMAINING_FIGURES Export paired-comparison and synthetic-surface figures.
 %   Takes no arguments and returns no output. Requires analyze_remaining_materials
 %   results. Uses validated paired summaries and 20x20 analytic reference grids.
-%   Writes PDFs to article/manuscrito/figures and PNG/CSV/MAT audit files under
+%   Writes PDFs and PNG/CSV/MAT audit files under
 %   results/reviewer4/cno. Existing exports are overwritten.
 
     root = fileparts(fileparts(mfilename('fullpath')));
@@ -10,7 +10,7 @@ function export_remaining_figures
     source = project_results_path('reviewer4','cno','',true);
     output = project_results_path('reviewer4','cno');
     if ~isfolder(output), mkdir(output); end
-    figure_dir = fullfile(root,'article','manuscrito','figures');
+    figure_dir = output;
     data = readtable(fullfile(source,'paired_summary.csv'),'TextType','string');
     tags = ["franke","peaks","sinc","gauss_mixture", ...
         "wind_temperature_month01","wind_temperature_month02","wind_temperature_month03", ...

@@ -1,17 +1,21 @@
-function analyze_remaining_materials
+function analyze_remaining_materials(use_axis_cap)
 % ANALYZE_REMAINING_MATERIALS Compute paired tests and training-grid diagnostics.
-%   Takes no arguments and returns no output. Run from the repository root
+%   Pass true to check the grids against analyze_axis_cap instead of MC CSVs. Run
 %   after analyze_current_ablation. Reuses paired errors without refitting,
 %   reconstructs seeded grids, and checks their means against Monte Carlo CSVs.
 %   Writes CSV/MAT summaries under results/reviewer4/cno;
 %   Monte Carlo and ablation source records remain unchanged.
 
+    if nargin==0, use_axis_cap = false; end
     root = fileparts(fileparts(mfilename('fullpath')));
     addpath(fullfile(root,'auxiliary'));
     source = project_results_path('monte_carlo','cno','random_n50',true);
     ablation_dir = project_results_path('reviewer1','cno','',true);
     output = project_results_path('reviewer4','cno');
     if ~isfolder(output), mkdir(output); end
+    if use_axis_cap
+        axis_runs = readtable(fullfile(root,'results','axis_cap','runs.csv'),'TextType','string');
+    end
     names = ["franke","peaks","sinc","gauss_mixture",repmat("wind_temperature",1,6)];
     months = [1,1,1,1,1:6];
     ratios = [.1,.3,.5];
@@ -60,14 +64,22 @@ function analyze_remaining_materials
                 grid_rows = [grid_rows;entry]; %#ok<AGROW>
             end
             group = struct2table(grid_rows(first:end));
-            published = readtable(fullfile(source,sprintf('errors_%s_ratio%d_random.csv',tag,round(100*ratios(j)))), ...
-                'TextType','string');
             current = [mean(group.nx),mean(group.ny),mean(group.cells),mean(group.empty_pct)];
-            for method = ["TS (Global Mean)","TS (Interp)","TS (Tensor Comp)"]
-                r = published(published.Row==method,:);
-                assert(height(r)==1 && r.N_grid==50);
-                assert(max(abs(current-[r.MeanGridX1,r.MeanGridX2,r.MeanGridCells,r.MeanEmptyCellsPct]))<1e-10, ...
-                    'remaining:GridMismatch','Grid replay differs from current CSV.');
+            if use_axis_cap
+                key = names(d);
+                if d>=5, key = "NOAA_"+string(months(d)); end
+                a = axis_runs(axis_runs.dataset==key & axis_runs.ratio==ratios(j),:);
+                assert(isequal(group.seed,a.seed) && isequal(group.nx,a.base_nx) && ...
+                    isequal(group.ny,a.base_ny) && max(abs(group.empty_pct-a.base_empty_pct))<1e-10);
+            else
+                published = readtable(fullfile(source,sprintf('errors_%s_ratio%d_random.csv',tag,round(100*ratios(j)))), ...
+                    'TextType','string');
+                for method = ["TS (Global Mean)","TS (Interp)","TS (Tensor Comp)"]
+                    r = published(published.Row==method,:);
+                    assert(height(r)==1 && r.N_grid==50);
+                    assert(max(abs(current-[r.MeanGridX1,r.MeanGridX2,r.MeanGridCells,r.MeanEmptyCellsPct]))<1e-10, ...
+                        'remaining:GridMismatch','Grid replay differs from current CSV.');
+                end
             end
             fprintf('%s rho=%.1f: paired p=%.6g; 50 training-grid diagnostics match CSV.\n',tag,ratios(j),p);
         end

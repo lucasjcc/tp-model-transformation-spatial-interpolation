@@ -2,7 +2,7 @@ function export_current_ablation_figure
 % EXPORT_CURRENT_ABLATION_FIGURE Export the B/TP paired-comparison figure.
 %   Takes no arguments and returns no output. Requires the full current
 %   analyze_current_ablation results. Checks summaries against paired records,
-%   writes r2_ablation.pdf to article/manuscrito/figures, and saves a PNG and
+%   writes r2_ablation.pdf and saves a PNG and
 %   audit CSVs under results/reviewer1/cno. Existing exports are overwritten.
 
     root = fileparts(fileparts(mfilename('fullpath')));
@@ -83,7 +83,7 @@ function export_current_ablation_figure
     raw_table = cell2table(raw_rows,'VariableNames', ...
         {'dataset','ratio','seed','n_train','n_test','rmse_before','rmse_tp','rmse_scattered'});
     writetable(raw_table,fullfile(output_dir,'ablation_pairs.csv'));
-    exportgraphics(fig,fullfile(root,'article','manuscrito','figures','r2_ablation.pdf'),'ContentType','vector');
+    exportgraphics(fig,fullfile(output_dir,'r2_ablation.pdf'),'ContentType','vector');
     exportgraphics(fig,fullfile(output_dir,'r2_ablation.png'),'Resolution',180);
     fprintf('Exported only r2_ablation: 30 contrasts and marginal corrected intervals checked against raw pairs.\n');
 end

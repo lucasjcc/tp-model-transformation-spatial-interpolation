@@ -148,6 +148,60 @@ For example, a random-sampling run can produce `errors_wind_temperature_month02_
 
 Complementary analyses and audit exports use `results/reviewer1/cno/` through `results/reviewer4/cno/`. Readers can fall back to archived reference folders when the new records are absent; new outputs never target those archived folders. Table/figure reproduction still requires the full 50-repetition Random references, not a reduced validation batch.
 
+## Replaying the scientific checks
+
+Run from the code root. The fifth argument to `monte_carlo` sets the training
+fractions for this call only. To regenerate the main batches, run the following
+two expensive calls separately. Their default output folders are distinct.
+Keep the order and repetition count to preserve the published seed blocks.
+
+```matlab
+monte_carlo(strings(1,0),50,"random","",[.1 .3 .5])
+monte_carlo(strings(1,0),1,"grid","",[.1 .3 .5])
+```
+
+For the targeted checks below, the sibling article supplies the printed
+three-decimal means and SDs for comparing the replay and drawing the learning
+curves. The paired tests use fresh individual errors. The original individual
+Random records are unavailable. With regenerated Random CSVs, omit the table
+directory in both calls that accept it.
+
+```matlab
+addpath experiments tests
+verify_research_fixes
+verify_mimo
+check_grid_roundoff();
+analyze_axis_cap();
+tables = fullfile('..','article-tp-model-transformation-spatial-interpolation','tables');
+analyze_current_ablation(1:10,tables);
+analyze_remaining_materials(true);
+export_current_ablation_figure
+export_remaining_figures
+export_learning_curves(tables)
+analyze_reviewer3_noise(1:10,50,false);
+export_reviewer3_materials
+analyze_gaussian_range();
+analyze_structural_cases
+export_structural_cases
+analyze_truncation
+summarize_truncation
+```
+
+The grid check replays 1,500 geometries, then recomputes all three TS variants
+for affected configurations. It checks the old and new grids against explicit
+CNO predictions on every changed split. See `results/grid_roundoff/`.
+The noise study records TS-T exceptions by split and level. Export requires
+audited results and rejects any fallback. Monte Carlo MAT files also record
+the flag and exception under `convexification_diagnostics` for fitted models.
+
+See `results/reviewer1` through `results/reviewer4` for the paired and noise
+studies, `results/gaussian_range` for calibration and cross-validation, and
+`results/structural_cases` for the two fixed splits, bounds and figures.
+The calibration table was checked with MATLAB R2026a Update 5 and four
+computational threads. Large Gaussian ranges can be sensitive to rounding.
+These commands generate numerical results and plots under `results/`.
+The older Python exporters target an earlier manuscript layout.
+
 ## Construction, inference and storage benchmark
 
 Run in MATLAB from the project root. For comparable timings, use an idle machine and avoid running other compute jobs during the benchmark.
